@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Model Comparator</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0f1117;
+      --surface:  #1a1d27;
+      --border:   #2a2d3a;
+      --text:     #e2e4ed;
+      --muted:    #6b7080;
+      --accent:   #6c63ff;
+      --mistral:  #ff6b35;
+      --llama:    #3ecf8e;
+      --phi:      #4da6ff;
+      --red:      #ff5c5c;
+      --yellow:   #f5c542;
+      --green:    #3ecf8e;
+      --radius:   10px;
+      --mono:     'Menlo', 'Consolas', monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ── Layout ─────────────────────────────────── */
+    #app { max-width: 1400px; margin: 0 auto; padding: 24px 20px 60px; }
+
+    header { text-align: center; margin-bottom: 32px; }
+    header h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; }
+    header h1 span { color: var(--accent); }
+    header p  { color: var(--muted); margin-top: 6px; font-size: 13px; }
+
+    /* ── Config panel ───────────────────────────── */
+    #config {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .config-row { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 280px; }
+    .config-row label { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    input[type="password"], input[type="text"], select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 13px;
+      padding: 7px 12px;
+      outline: none;
+      flex: 1;
+      min-width: 0;
+      transition: border-color .15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    input::placeholder { color: var(--muted); }
+
+    /* ── Prompt area ────────────────────────────── */
+    #prompt-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 24px;
+    }
+
+    #prompt-section label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; display: block; margin-bottom: 8px; }
+
+    textarea#prompt {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+      padding: 12px 14px;
+      width: 100%;
+      min-height: 100px;
+      resize: vertical;
+      outline: none;
+      line-height: 1.6;
+      transition: border-color .15s;
+    }
+    textarea#prompt:focus { border-color: var(--accent); }
+    textarea#prompt::placeholder { color: var(--muted); }
+
+    .prompt-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; flex-wrap: wrap; gap: 10px; }
+    .prompt-options { display: flex; align-items: center; gap: 12px; }
+    .prompt-options label { color: var(--muted); font-size: 12px; }
+    .prompt-options select { width: auto; min-width: 160px; }
+
+    button {
+      background: var(--accent);
+      border: none;
+      border-radius: 6px;
+      color: #fff;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 22px;
+      transition: opacity .15s, transform .1s;
+    }
+    button:hover { opacity: .88; }
+    button:active { transform: scale(.98); }
+    button:disabled { opacity: .4; cursor: default; }
+
+    button.secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    button.secondary:hover { border-color: var(--accent); color: var(--text); }
+
+    /* ── Results grid ───────────────────────────── */
+    #results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    @media (max-width: 900px) { #results { grid-template-columns: 1fr; } }
+
+    .model-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: border-color .2s;
+    }
+    .model-card.winner { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent)22; }
+
+    .card-header {
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .model-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .model-name { font-weight: 700; font-size: 13px; flex: 1; }
+    .model-id   { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .winner-badge { font-size: 10px; font-weight: 700; background: var(--accent); color: #fff; border-radius: 4px; padding: 2px 7px; letter-spacing: 0.5px; }
+
+    /* ── Metrics bar ────────────────────────────── */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--border);
+    }
+    .metric {
+      padding: 10px 14px;
+      border-right: 1px solid var(--border);
+      text-align: center;
+    }
+    .metric:last-child { border-right: none; }
+    .metric-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin-bottom: 3px; }
+    .metric-value { font-size: 18px; font-weight: 700; font-family: var(--mono); line-height: 1; }
+    .metric-sub   { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    .metric-value.best  { color: var(--green); }
+    .metric-value.worst { color: var(--red); }
+    .metric-value.mid   { color: var(--yellow); }
+    .metric-value.pending { color: var(--muted); }
+
+    /* ── Quality breakdown ──────────────────────── */
+    .quality-bar-wrap {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .quality-title { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .quality-bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .quality-bar-label { font-size: 10px; color: var(--muted); width: 80px; flex-shrink: 0; }
+    .quality-bar-bg { flex: 1; background: var(--bg); border-radius: 3px; height: 5px; overflow: hidden; }
+    .quality-bar-fill { height: 100%; border-radius: 3px; background: var(--accent); transition: width .6s ease; }
+    .quality-bar-val { font-size: 10px; color: var(--muted); width: 26px; text-align: right; flex-shrink: 0; }
+
+    /* ── Response text ──────────────────────────── */
+    .response-wrap { flex: 1; padding: 14px 16px; }
+    .response-placeholder { color: var(--muted); font-size: 13px; text-align: center; padding: 24px 0; }
+
+    .response-text {
+      font-size: 13px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+    .response-text::-webkit-scrollbar { width: 4px; }
+    .response-text::-webkit-scrollbar-track { background: transparent; }
+    .response-text::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    /* inline code */
+    .response-text code {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 1px 5px;
+    }
+
+    /* code blocks */
+    .response-text pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      margin: 8px 0;
+      overflow-x: auto;
+      padding: 10px 12px;
+      white-space: pre;
+    }
+
+    /* ── Spinner ────────────────────────────────── */
+    .spinner {
+      width: 22px; height: 22px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin: 24px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Status bar ─────────────────────────────── */
+    #status { text-align: center; font-size: 12px; color: var(--muted); margin-top: 20px; min-height: 18px; }
+
+    /* ── Error card ─────────────────────────────── */
+    .error-text { color: var(--red); font-size: 12px; padding: 12px 16px; background: #ff5c5c11; border-top: 1px solid var(--border); }
+
+    /* ── Summary row ────────────────────────────── */
+    #summary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      margin-top: 16px;
+      display: none;
+      gap: 32px;
+      flex-wrap: wrap;
+    }
+    #summary.visible { display: flex; }
+    .summary-item { font-size: 13px; }
+    .summary-item strong { color: var(--accent); }
+    .summary-label { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+
+    /* ── Token info ─────────────────────────────── */
+    .token-info { font-size: 10px; color: var(--muted); text-align: center; padding: 4px 14px 8px; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>LLM <span>Model Comparator</span></h1>
+    <p>Compare Mistral · Llama · Phi side-by-side on latency, cost &amp; quality</p>
+  </header>
+
+  <div id="config">
+    <div class="config-row">
+      <label>OpenRouter API Key</label>
+      <input type="password" id="apiKey" placeholder="sk-or-v1-…" autocomplete="off">
+    </div>
+    <div class="config-row">
+      <label>Max tokens</label>
+      <select id="maxTokens">
+        <option value="256">256</option>
+        <option value="512" selected>512</option>
+        <option value="1024">1024</option>
+        <option value="2048">2048</option>
+      </select>
+    </div>
+    <div class="config-row">
+      <label>Temperature</label>
+      <select id="temperature">
+        <option value="0">0 – deterministic</option>
+        <option value="0.3">0.3</option>
+        <option value="0.7" selected>0.7 – balanced</option>
+        <option value="1.0">1.0 – creative</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="prompt-section">
+    <label for="prompt">Prompt</label>
+    <textarea id="prompt" placeholder="Ask anything — e.g. &quot;Explain quantum entanglement in two sentences&quot;"></textarea>
+    <div class="prompt-actions">
+      <div class="prompt-options">
+        <button class="secondary" id="clearBtn">Clear</button>
+        <button class="secondary" id="exampleBtn">Load example</button>
+      </div>
+      <button id="runBtn">&#9654; Run Comparison</button>
+    </div>
+  </div>
+
+  <div id="results">
+    <!-- cards injected by JS -->
+  </div>
+
+  <div id="summary"></div>
+  <div id="status"></div>
+</div>
+
+<script>
+'use strict';
+
+// ── Model definitions ─────────────────────────────────────────────────────────
+const MODELS = [
+  {
+    key:   'mistral',
+    name:  'Mistral 7B',
+    id:    'mistralai/mistral-7b-instruct:free',
+    color: 'var(--mistral)',
+    // pricing per 1M tokens (free tier = $0, kept for reference)
+    inputPricePerM:  0.0,
+    outputPricePerM: 0.0,
+  },
+  {
+    key:   'llama',
+    name:  'Llama 3.1 8B',
+    id:    'meta-llama/llama-3.1-8b-instruct:free',
+    color: 'var(--llama)',
+    inputPricePerM:  0.0,
+    outputPricePerM: 0.0,
+  },
+  {
+    key:   'phi',
+    name:  'Phi-3 Mini',
+    id:    'microsoft/phi-3-mini-128k-instruct:free',
+    color: 'var(--phi)',
+    inputPricePerM:  0.0,
+    outputPricePerM: 0.0,
+  },
+];
+
+const EXAMPLE_PROMPTS = [
+  'Explain the difference between a mutex and a semaphore in two sentences.',
+  'Write a Python function that checks whether a string is a palindrome.',
+  'What are three practical uses of blockchain outside of cryptocurrency?',
+  'Summarize the plot of Hamlet in under 80 words.',
+  'What is the CAP theorem and why does it matter for distributed systems?',
+];
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let running = false;
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const resultsEl = $('results');
+const summaryEl = $('summary');
+const statusEl  = $('status');
+const runBtn    = $('runBtn');
+const promptEl  = $('prompt');
+
+// ── Bootstrap cards ──────────────────────────────────────────────────────────
+function buildCards() {
+  resultsEl.innerHTML = '';
+  MODELS.forEach(model => {
+    const card = document.createElement('div');
+    card.className = 'model-card';
+    card.id = `card-${model.key}`;
+    card.innerHTML = `
+      <div class="card-header">
+        <div class="model-dot" style="background:${model.color}"></div>
+        <div>
+          <div class="model-name">${model.name}</div>
+          <div class="model-id">${model.id.replace(':free','')}</div>
+        </div>
+        <span class="winner-badge" id="badge-${model.key}" style="display:none">BEST</span>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">Latency</div>
+          <div class="metric-value pending" id="lat-${model.key}">—</div>
+          <div class="metric-sub">seconds</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Cost</div>
+          <div class="metric-value pending" id="cost-${model.key}">—</div>
+          <div class="metric-sub">USD</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Quality</div>
+          <div class="metric-value pending" id="qual-${model.key}">—</div>
+          <div class="metric-sub">/ 100</div>
+        </div>
+      </div>
+      <div class="quality-bar-wrap" id="bars-${model.key}" style="display:none">
+        <div class="quality-title">
+          <span>Quality breakdown</span>
+        </div>
+        <div class="quality-bar-row">
+          <span class="quality-bar-label">Relevance</span>
+          <div class="quality-bar-bg"><div class="quality-bar-fill" id="bar-rel-${model.key}" style="width:0"></div></div>
+          <span class="quality-bar-val" id="bv-rel-${model.key}">0</span>
+        </div>
+        <div class="quality-bar-row">
+          <span class="quality-bar-label">Completeness</span>
+          <div class="quality-bar-bg"><div class="quality-bar-fill" id="bar-com-${model.key}" style="width:0"></div></div>
+          <span class="quality-bar-val" id="bv-com-${model.key}">0</span>
+        </div>
+        <div class="quality-bar-row">
+          <span class="quality-bar-label">Structure</span>
+          <div class="quality-bar-bg"><div class="quality-bar-fill" id="bar-str-${model.key}" style="width:0"></div></div>
+          <span class="quality-bar-val" id="bv-str-${model.key}">0</span>
+        </div>
+        <div class="quality-bar-row">
+          <span class="quality-bar-label">Fluency</span>
+          <div class="quality-bar-bg"><div class="quality-bar-fill" id="bar-flu-${model.key}" style="width:0"></div></div>
+          <span class="quality-bar-val" id="bv-flu-${model.key}">0</span>
+        </div>
+      </div>
+      <div class="token-info" id="tokens-${model.key}"></div>
+      <div class="response-wrap" id="resp-${model.key}">
+        <p class="response-placeholder">Waiting…</p>
+      </div>
+    `;
+    resultsEl.appendChild(card);
+  });
+}
+
+// ── API call ─────────────────────────────────────────────────────────────────
+async function callModel(model, prompt, apiKey, maxTokens, temperature) {
+  const t0 = performance.now();
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type':  'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+      'HTTP-Referer':  window.location.href,
+      'X-Title':       'LLM Comparator',
+    },
+    body: JSON.stringify({
+      model:       model.id,
+      messages:    [{ role: 'user', content: prompt }],
+      max_tokens:  maxTokens,
+      temperature: temperature,
+    }),
+  });
+
+  const latency = (performance.now() - t0) / 1000;
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: { message: res.statusText } }));
+    throw new Error(err?.error?.message || `HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  const content    = data.choices?.[0]?.message?.content ?? '';
+  const usage      = data.usage ?? {};
+  const promptToks = usage.prompt_tokens    ?? 0;
+  const compToks   = usage.completion_tokens ?? 0;
+
+  // Cost from OpenRouter native_tokens_cost, or fall back to per-model pricing
+  let costUSD = data.usage?.cost ?? null;
+  if (costUSD === null || costUSD === undefined) {
+    costUSD = (promptToks * model.inputPricePerM + compToks * model.outputPricePerM) / 1_000_000;
+  }
+
+  return { content, latency, promptToks, compToks, costUSD };
+}
+
+// ── Quality scorer ────────────────────────────────────────────────────────────
+function scoreQuality(prompt, response) {
+  const promptWords    = tokenize(prompt);
+  const responseWords  = tokenize(response);
+  const promptKeywords = new Set(promptWords.filter(w => w.length > 3));
+
+  // 1. Relevance — keyword overlap (Jaccard-like)
+  const overlap = [...promptKeywords].filter(w => responseWords.includes(w)).length;
+  const relevance = promptKeywords.size
+    ? Math.min(100, Math.round((overlap / promptKeywords.size) * 100))
+    : 50;
+
+  // 2. Completeness — token count relative to maxTokens slider
+  const maxT = parseInt($('maxTokens').value, 10);
+  const wordCount = responseWords.length;
+  // Sweet-spot: at least 40 words, ideally ≥ maxTokens/2 words
+  const target = Math.max(40, maxT / 2);
+  const completeness = Math.min(100, Math.round((wordCount / target) * 100));
+
+  // 3. Structure — reward use of lists, code blocks, headings
+  let structure = 30;
+  if (/```/.test(response))          structure += 30;
+  if (/^\s*[-*]\s/m.test(response))  structure += 20;
+  if (/^\s*\d+\.\s/m.test(response)) structure += 15;
+  if (/^#{1,3} /m.test(response))    structure += 10;
+  structure = Math.min(100, structure);
+
+  // 4. Fluency — average sentence length in 10–30 word sweet-spot
+  const sentences = response.split(/[.!?]+/).filter(s => s.trim().length > 5);
+  let fluency = 50;
+  if (sentences.length > 0) {
+    const avgLen = responseWords.length / sentences.length;
+    if      (avgLen >= 10 && avgLen <= 25) fluency = 100;
+    else if (avgLen >= 6  && avgLen <= 35) fluency = 70;
+    else                                    fluency = 40;
+  }
+
+  const total = Math.round((relevance + completeness + structure + fluency) / 4);
+  return { total, relevance, completeness, structure, fluency };
+}
+
+function tokenize(text) {
+  return text.toLowerCase().match(/\b\w+\b/g) ?? [];
+}
+
+// ── Render helpers ────────────────────────────────────────────────────────────
+function setSpinner(key) {
+  $(`resp-${key}`).innerHTML = '<div class="spinner"></div>';
+}
+
+function setMetric(id, value, cls = '') {
+  const el = $(id);
+  el.textContent = value;
+  el.className   = `metric-value ${cls}`;
+}
+
+function renderResponse(key, text) {
+  // Very light markdown: code fences → <pre>, inline backticks → <code>
+  let html = escapeHtml(text)
+    .replace(/```[\w]*\n?([\s\S]*?)```/g, '<pre>$1</pre>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  $(`resp-${key}`).innerHTML = `<div class="response-text">${html}</div>`;
+}
+
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function fmtLatency(s)  { return s.toFixed(2); }
+function fmtCost(c)     {
+  if (c === 0) return '$0.00';
+  if (c < 0.000001) return '<$0.000001';
+  return '$' + c.toFixed(6);
+}
+
+// ── Rank and colorize ─────────────────────────────────────────────────────────
+function rankAndColorize(results) {
+  // latency: lower = better
+  const latRank   = rankAsc(results,  r => r.latency);
+  // cost: lower = better
+  const costRank  = rankAsc(results,  r => r.costUSD);
+  // quality: higher = better
+  const qualRank  = rankDesc(results, r => r.quality.total);
+
+  results.forEach((r, i) => {
+    setMetric(`lat-${r.key}`,  fmtLatency(r.latency), rankClass(latRank[i]));
+    setMetric(`cost-${r.key}`, fmtCost(r.costUSD),    rankClass(costRank[i]));
+    setMetric(`qual-${r.key}`, r.quality.total,        rankClass(qualRank[i]));
+  });
+
+  // composite score: rank points (lower rank = better), sum them
+  const composite = results.map((_, i) => latRank[i] + costRank[i] + qualRank[i]);
+  const minComposite = Math.min(...composite);
+  results.forEach((r, i) => {
+    if (composite[i] === minComposite) {
+      $(`card-${r.key}`).classList.add('winner');
+      $(`badge-${r.key}`).style.display = '';
+    }
+  });
+}
+
+function rankAsc(arr, fn)  {
+  const vals  = arr.map(fn);
+  const sorted = [...vals].sort((a,b) => a - b);
+  return vals.map(v => sorted.indexOf(v));   // 0 = best
+}
+function rankDesc(arr, fn) {
+  const vals  = arr.map(fn);
+  const sorted = [...vals].sort((a,b) => b - a);
+  return vals.map(v => sorted.indexOf(v));   // 0 = best
+}
+function rankClass(rank) {
+  return ['best','mid','worst'][Math.min(rank, 2)];
+}
+
+// ── Quality bars ─────────────────────────────────────────────────────────────
+function renderBars(key, q) {
+  const dims = [
+    { id: 'rel', label: 'Relevance',    val: q.relevance },
+    { id: 'com', label: 'Completeness', val: q.completeness },
+    { id: 'str', label: 'Structure',    val: q.structure },
+    { id: 'flu', label: 'Fluency',      val: q.fluency },
+  ];
+  dims.forEach(d => {
+    $(`bar-${d.id}-${key}`).style.width = d.val + '%';
+    $(`bv-${d.id}-${key}`).textContent  = d.val;
+  });
+  $(`bars-${key}`).style.display = '';
+}
+
+// ── Summary panel ─────────────────────────────────────────────────────────────
+function renderSummary(results) {
+  const fastest  = results.reduce((a,b) => a.latency < b.latency ? a : b);
+  const cheapest = results.reduce((a,b) => a.costUSD < b.costUSD ? a : b);
+  const smartest = results.reduce((a,b) => a.quality.total > b.quality.total ? a : b);
+
+  summaryEl.className = 'visible';
+  summaryEl.innerHTML = `
+    <div class="summary-item">
+      <div class="summary-label">Fastest response</div>
+      <strong>${fastest.name}</strong> — ${fmtLatency(fastest.latency)}s
+    </div>
+    <div class="summary-item">
+      <div class="summary-label">Lowest cost</div>
+      <strong>${cheapest.name}</strong> — ${fmtCost(cheapest.costUSD)}
+    </div>
+    <div class="summary-item">
+      <div class="summary-label">Highest quality score</div>
+      <strong>${smartest.name}</strong> — ${smartest.quality.total}/100
+    </div>
+    <div class="summary-item">
+      <div class="summary-label">Total tokens used</div>
+      <strong>${results.reduce((s,r) => s + r.promptToks + r.compToks, 0)}</strong>
+    </div>
+  `;
+}
+
+// ── Main run ─────────────────────────────────────────────────────────────────
+async function run() {
+  if (running) return;
+
+  const apiKey      = $('apiKey').value.trim();
+  const prompt      = promptEl.value.trim();
+  const maxTokens   = parseInt($('maxTokens').value, 10);
+  const temperature = parseFloat($('temperature').value);
+
+  if (!apiKey)  { alert('Please enter your OpenRouter API key.'); return; }
+  if (!prompt)  { alert('Please enter a prompt.'); return; }
+
+  running = true;
+  runBtn.disabled = true;
+  summaryEl.className = '';
+  statusEl.textContent = 'Sending requests…';
+
+  buildCards();
+  MODELS.forEach(m => setSpinner(m.key));
+
+  const promises = MODELS.map(async model => {
+    try {
+      const result = await callModel(model, prompt, apiKey, maxTokens, temperature);
+      const quality = scoreQuality(prompt, result.content);
+      return { key: model.key, name: model.name, ...result, quality, error: null };
+    } catch (err) {
+      return { key: model.key, name: model.name, latency: Infinity, costUSD: Infinity,
+               promptToks: 0, compToks: 0, content: '', quality: { total:0, relevance:0, completeness:0, structure:0, fluency:0 },
+               error: err.message };
+    }
+  });
+
+  // Settle results as they arrive
+  const settled = await Promise.allSettled(promises);
+  const results = settled.map(s => s.value ?? s.reason);
+
+  results.forEach(r => {
+    if (r.error) {
+      $(`resp-${r.key}`).innerHTML = '';
+      const errDiv = document.createElement('div');
+      errDiv.className = 'error-text';
+      errDiv.textContent = `Error: ${r.error}`;
+      $(`card-${r.key}`).appendChild(errDiv);
+      setMetric(`lat-${r.key}`,  '—', 'pending');
+      setMetric(`cost-${r.key}`, '—', 'pending');
+      setMetric(`qual-${r.key}`, '—', 'pending');
+    } else {
+      renderResponse(r.key, r.content);
+      renderBars(r.key, r.quality);
+      $(`tokens-${r.key}`).textContent =
+        `${r.promptToks} prompt + ${r.compToks} completion tokens`;
+    }
+  });
+
+  const good = results.filter(r => !r.error);
+  if (good.length > 0) {
+    rankAndColorize(good);
+    renderSummary(good);
+  }
+
+  statusEl.textContent = good.length === MODELS.length
+    ? `All ${MODELS.length} models responded successfully.`
+    : `${good.length}/${MODELS.length} models responded. Check errors above.`;
+
+  running = false;
+  runBtn.disabled = false;
+}
+
+// ── Event wiring ──────────────────────────────────────────────────────────────
+runBtn.addEventListener('click', run);
+
+$('clearBtn').addEventListener('click', () => {
+  promptEl.value = '';
+  promptEl.focus();
+});
+
+$('exampleBtn').addEventListener('click', () => {
+  promptEl.value = EXAMPLE_PROMPTS[Math.floor(Math.random() * EXAMPLE_PROMPTS.length)];
+});
+
+promptEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run();
+});
+
+// ── Persist API key across reloads ────────────────────────────────────────────
+const KEY_STORE = 'llm_cmp_apikey';
+const stored = sessionStorage.getItem(KEY_STORE);
+if (stored) $('apiKey').value = stored;
+$('apiKey').addEventListener('change', () => {
+  sessionStorage.setItem(KEY_STORE, $('apiKey').value);
+});
+
+// ── Initial placeholder cards ─────────────────────────────────────────────────
+buildCards();
+MODELS.forEach(m => {
+  $(`resp-${m.key}`).innerHTML =
+    '<p class="response-placeholder">Enter a prompt and click Run.</p>';
+});
+</script>
+</body>
+</html>
